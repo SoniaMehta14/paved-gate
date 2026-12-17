@@ -114,11 +114,27 @@ class DownstreamConfig(_Strict):
     system_prompt: str | None = None
 
 
+class AuthzConfig(_Strict):
+    """Cedar authorization for agent tool calls. Paths are relative to the policy YAML file."""
+
+    policy_dir: str
+    schema_path: str
+    # Annotations that mark a forbid policy as "hold for human approval" rather than deny.
+    hold_annotations: list[str] = Field(default_factory=lambda: ["hold"], min_length=1)
+
+
 class Policy(_Strict):
-    version: Literal[1]
+    version: Literal[1, 2]
     name: str
     evaluator: EvaluatorConfig = EvaluatorConfig()
     questions: QuestionsConfig
     privacy: PrivacyConfig = PrivacyConfig()
     audit: AuditConfig = AuditConfig()
     downstream: DownstreamConfig = DownstreamConfig()
+    authz: AuthzConfig | None = None
+
+    @model_validator(mode="after")
+    def _authz_needs_v2(self) -> Self:
+        if self.authz is not None and self.version < 2:
+            raise ValueError("the authz block needs policy version 2")
+        return self

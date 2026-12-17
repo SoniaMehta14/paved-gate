@@ -19,7 +19,10 @@ class LoadedPolicy:
 
 def policy_hash(policy: Policy) -> str:
     """sha256 of the validated, canonicalised policy, so formatting changes don't alter it."""
-    canonical = json.dumps(policy.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    data = policy.model_dump(mode="json")
+    if data["authz"] is None:
+        del data["authz"]  # so version 1 policies hash exactly as before the authz block existed
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"))
     return "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
 
 

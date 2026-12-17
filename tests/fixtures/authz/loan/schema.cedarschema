@@ -1,0 +1,20 @@
+// Test fixture schema for the Cedar authorization step: one action per tool an agent may call.
+entity Agent {
+  owner: String,
+};
+
+entity Resource;
+
+type ToolContext = {
+  session: String,
+  has_human_approval: Bool,
+  amount?: decimal,
+  record_count?: Long,
+  purpose_of_use?: String,
+  data_class?: String,
+};
+
+action "waive_fee" appliesTo { principal: Agent, resource: Resource, context: ToolContext };
+action "export_records" appliesTo { principal: Agent, resource: Resource, context: ToolContext };
+action "refund" appliesTo { principal: Agent, resource: Resource, context: ToolContext };
+action "close_account" appliesTo { principal: Agent, resource: Resource, context: ToolContext };

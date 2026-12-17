@@ -43,6 +43,7 @@ request ─▶│ detect PII ─▶ mask ─▶ FastEvaluator: 1 request, 3 type
 - [NVIDIA OpenShell integration](#nvidia-openshell-integration)
 - [Harness² edit adoption gate](#harness-edit-adoption-gate)
 - [Multimodal gate](#multimodal-gate)
+- [Tool call authorization (Cedar)](#tool-call-authorization-cedar)
 - [Project layout](#project-layout)
 - [Limitations](#limitations)
 - [Troubleshooting](#troubleshooting)
@@ -957,6 +958,63 @@ tests check both.
 
 ---
 
+## Tool call authorization (Cedar)
+
+[`paved_gate.authz`](src/paved_gate/authz/) decides **allow**, **deny** or **hold** for each tool call an agent
+wants to make, from [Cedar](https://www.cedarpolicy.com) policies. The decision is deterministic and local: no LLM
+and no network call is involved. The LLM evaluators above stay an extra risk signal only. It needs the `authz` extra
+(`uv sync --extra authz`, which installs `cedarpy`).
+
+```python
+from decimal import Decimal
+from paved_gate.authz import ToolCall, ToolCallContext
+from paved_gate.authz.cedar import load_authorizer
+from paved_gate.policy.loader import load_policy
+
+authz = load_authorizer(load_policy("tests/fixtures/authz/loan.policy.yaml"))
+call = ToolCall(agent_id="loan-agent-1", owner="servicing", session_id="s1", tool="waive_fee",
+                arguments={"loan": "L1", "amount": "80.00"}, context=ToolCallContext(amount=Decimal("80.00")))
+authz.authorize(call)   # decision="hold", policy_ids=["fee-waiver-over-50"], control_ids=["FIXTURE.FEE.2"]
+```
+
+* **Request:** principal `Agent::"<agent_id>"` with attribute `owner`, action `Action::"<tool>"`, and resource
+  `Resource::"default"`, a placeholder until tool calls carry real resources. The context holds `session`,
+  `has_human_approval` and, when set, `amount` (Cedar `decimal`), `record_count`, `purpose_of_use` and `data_class`.
+  The schema declares one action per allowed tool, so a tool it does not declare is denied.
+* **Deny by default:** a call is allowed only when a `permit` matches and no `forbid` does. A Cedar error, such as
+  an undeclared tool, is a deny with the error attached.
+* **Hold:** a `forbid` with a hold annotation (`@hold` unless the policy says otherwise) means "hold for human
+  approval". Write it with `unless { context.has_human_approval }`. A call is held only when hold rules are the only
+  thing in its way and the call would be allowed without them; otherwise it is denied.
+* **Control IDs:** every policy carries `@id("...")` and `@control("...")` (one ID, or several separated by
+  commas). Each decision lists the IDs of the policies that determined it and their control IDs. The lint
+  (`lint_policies`) also rejects duplicate IDs, `@hold` on a `permit`, templates and policies that break the schema;
+  the authorizer refuses to load a set that fails it, and a test lints every `.cedar` file in the repository.
+* **Policy hash:** each decision carries `policy_set_hash`, the sha256 of the policy files, the schema and the hold
+  annotations.
+
+**Trust contract.** The `ToolCallContext` is built only by the trusted enforcement point that will run the call,
+never from model output or a caller's payload. It derives `amount`, `record_count`, `purpose_of_use` and
+`data_class` from the exact arguments it will forward, and forwards exactly those, so the decision and the executed
+call cannot diverge. It sets `has_human_approval` only after verifying an approval for this exact call. The
+authorizer cannot check this itself. Amounts are checked before they reach Cedar: NaN, infinity, more than four
+decimal places or a value outside Cedar's range is rejected, not rounded.
+
+The policy YAML points at the policies with a version 2 `authz` block; version 1 files load and hash as before.
+
+```yaml
+version: 2
+authz:
+  policy_dir: loan/policies               # relative to this YAML file
+  schema_path: loan/schema.cedarschema
+  hold_annotations: [hold]
+```
+
+The fixture policies in [`tests/fixtures/authz/`](tests/fixtures/authz/) use placeholder control IDs; they are not a
+mapping to any regulation.
+
+---
+
 ## Project layout
 
 ```
@@ -1000,6 +1058,8 @@ examples/harness2/reports.sh             builds the three adoption gate reports 
 src/paved_gate/integrations/multimodal_gate/   image or PDF plus text checks in one call (Gemini Decision 1)
 policy/multimodal_gate.policy.yaml       Truth, Choice and Score checks for published reports and documents
 examples/multimodal_gate/make_pdf.py     writes the synthetic test PDF (no metadata)
+src/paved_gate/authz/             tool call authorization: ToolCall, Authorizer protocol, Cedar authorizer and lint
+tests/fixtures/authz/             Cedar schema, policies and version 2 policy YAML used by the authorization tests
 scripts/baselines.py              assumed values for --simulate-missing (never a measurement)
 docs/benchmark/                   committed sample: dashboard.png, sample-results.json, sample-dashboard.html
 package.json                      npm task aliases (benchmark, benchmark:dashboard, dashboard, eval:estimate, eval:dashboard, test)

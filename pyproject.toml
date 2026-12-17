@@ -24,13 +24,16 @@ fastapi = ["fastapi>=0.115", "uvicorn>=0.30"]
 anthropic = ["anthropic>=1,<2"]
 openai = ["openai>=1.40"]
 gemini = ["google-genai>=3.2"]
-all = ["paved-gate[fastapi,anthropic,openai,gemini]"]
+all = ["paved-gate[fastapi,anthropic,openai,gemini,authz]"]
 eval = [
     "scikit-learn>=1.5",
 ]
 openshell = [
     "grpcio>=1.76",
     "protobuf>=6.31",
+]
+authz = [
+    "cedarpy>=4.12.2,<5",
 ]
 
 [dependency-groups]
@@ -47,6 +50,7 @@ dev = [
     "protobuf>=6.31",
     "grpcio-tools>=1.76",
     "types-protobuf>=7.35.1.20260906",
+    "cedarpy>=4.12.2,<5",
 ]
 
 [build-system]
